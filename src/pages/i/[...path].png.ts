@@ -1,17 +1,9 @@
 import type { APIRoute } from 'astro';
-import fs from 'fs-extra';
-import path from 'node:path';
+import { GET as serve } from './[...path]';
 
-// Screenshots are written at runtime to public/i, but the built server only
-// serves files that existed in public/ at build time (dist/client), so serve them here
-const baseDir = path.join(process.cwd(), 'public', 'i');
-
-export const GET: APIRoute = async ({ params }) => {
-  const filePath = path.resolve(baseDir, `${params.path ?? ''}.png`);
-  if (!filePath.startsWith(baseDir + path.sep) || !(await fs.pathExists(filePath))) {
-    return new Response('Not found', { status: 404 });
-  }
-  return new Response(await fs.readFile(filePath), {
-    headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' },
-  });
-};
+/**
+ * `/i/<domain>/<file>.{ext}` — the URL shape the API and gallery hand out. The
+ * extension in the file name puts a dot in the route path, which is what makes
+ * Astro match it without a trailing slash (see `screenshot-response.ts`).
+ */
+export const GET: APIRoute = serve;

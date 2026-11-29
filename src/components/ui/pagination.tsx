@@ -1,9 +1,10 @@
-import * as React from "react"
+import * as React from 'react';
 
-import { Button, buttonVariants } from "@/components/ui/button"
-import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react"
+import { Button, buttonVariants } from '@/components/ui/button';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { ChevronLeftIcon, ChevronRightIcon } from '@hugeicons/core-free-icons';
 
-import { cn } from "@/lib/utils"
+import { cn } from '@/lib/utils';
 
 interface PaginationProps {
   currentPage: number;
@@ -27,7 +28,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Pagination
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 1}
       >
-        <ChevronLeft className="h-4 w-4" />
+        <HugeiconsIcon icon={ChevronLeftIcon} size={16} className="h-4 w-4" />
       </Button>
 
       {currentPage > 3 && totalPages > 5 && (
@@ -42,7 +43,7 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Pagination
       {pages.map((page) => (
         <Button
           key={page}
-          variant={currentPage === page ? "default" : "outline"}
+          variant={currentPage === page ? 'default' : 'outline'}
           onClick={() => onPageChange(page)}
         >
           {page}
@@ -64,57 +65,42 @@ export function Pagination({ currentPage, totalPages, onPageChange }: Pagination
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage === totalPages}
       >
-        <ChevronRight className="h-4 w-4" />
+        <HugeiconsIcon icon={ChevronRightIcon} size={16} className="h-4 w-4" />
       </Button>
     </div>
   );
 }
 
-function PaginationContent({
-  className,
-  ...props
-}: React.ComponentProps<"ul">) {
+function PaginationContent({ className, ...props }: React.ComponentProps<'ul'>) {
   return (
     <ul
       data-slot="pagination-content"
-      className={cn("flex flex-row items-center gap-1", className)}
+      className={cn('flex flex-row items-center gap-1', className)}
       {...props}
     />
-  )
+  );
 }
 
-function PaginationItem({ ...props }: React.ComponentProps<"li">) {
-  return <li data-slot="pagination-item" {...props} />
+function PaginationItem({ ...props }: React.ComponentProps<'li'>) {
+  return <li data-slot="pagination-item" {...props} />;
 }
 
-interface PaginationLinkProps
-  extends React.ComponentPropsWithoutRef<"a"> {
-  isNext?: boolean
+interface PaginationLinkProps extends React.ComponentPropsWithoutRef<'a'> {
+  isNext?: boolean;
 }
 
-export function PaginationLink({
-  className,
-  isNext,
-  ...props
-}: PaginationLinkProps) {
+export function PaginationLink({ className, isNext, ...props }: PaginationLinkProps) {
   return (
     <a
-      aria-label={isNext ? "Next page" : "Previous page"}
-      className={cn(
-        buttonVariants({ variant: "outline" }),
-        "gap-1 pl-2.5 pr-3.5",
-        className
-      )}
+      aria-label={isNext ? 'Next page' : 'Previous page'}
+      className={cn(buttonVariants({ variant: 'outline' }), 'gap-1 pl-2.5 pr-3.5', className)}
       {...props}
     >
-      {!isNext && <ChevronLeft />}
-      <span>{isNext ? "Next" : "Previous"}</span>
-      {isNext && <ChevronRight />}
+      {!isNext && <HugeiconsIcon icon={ChevronLeftIcon} size={16} />}
+      <span>{isNext ? 'Next' : 'Previous'}</span>
+      {isNext && <HugeiconsIcon icon={ChevronRightIcon} size={16} />}
     </a>
   );
 }
 
-export {
-  PaginationContent,
-  PaginationItem,
-}
+export { PaginationContent, PaginationItem };

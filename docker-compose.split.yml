@@ -1,0 +1,54 @@
+# Split deployment: a small app image + a shared browser host.
+#
+#   BROWSER_WS_PATH=$(openssl rand -hex 16) docker compose -f docker-compose.split.yml up --build
+#
+# The app image ships no browser: ~467 MB instead of ~843 MB. The browser image
+# is generic — the same host can serve several apps and replicas.
+#
+# The browser port is deliberately NOT published: the wire protocol has no
+# authentication and grants full control of the browser.
+services:
+  app:
+    build:
+      context: .
+      target: app
+      args:
+        # Baked into sitemap.xml at build time.
+        SITE_URL: ${SITE_URL:-http://localhost:4321}
+    image: snapfromweb:app
+    ports:
+      - '4321:4321'
+    environment:
+      SITE_URL: ${SITE_URL:-http://localhost:4321}
+      # Deterministic endpoint (BROWSER_WS_PATH must match the browser service).
+      BROWSER_WS_ENDPOINT: ws://browser:3000/${BROWSER_WS_PATH:?set BROWSER_WS_PATH (openssl rand -hex 16)}
+      MAX_CONCURRENCY: ${MAX_CONCURRENCY:-5}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-30}
+    volumes:
+      - screenshots:/data/i
+    depends_on:
+      browser:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+
+  browser:
+    build:
+      context: .
+      dockerfile: Dockerfile.browser
+    image: snapfromweb-browser:latest
+    environment:
+      BROWSER_PORT: '3000'
+      BROWSER_WS_PATH: ${BROWSER_WS_PATH:?set BROWSER_WS_PATH (openssl rand -hex 16)}
+    # Chromium renders through /dev/shm; the 64 MB default causes crashes.
+    shm_size: '1gb'
+    # Sandboxing happens at launch (--no-sandbox) in the host script.
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - '3000'
+    init: true
+    restart: unless-stopped
+
+volumes:
+  screenshots:

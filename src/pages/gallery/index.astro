@@ -4,20 +4,18 @@ import { Gallery } from '@/components/Gallery';
 ---
 
 <Layout title="Screenshot Gallery - SnapFromWeb">
-    <main class="pt-20">
-        <section class="container-wrapper">
-            <div class="py-8 px-4">
-                <!-- Header -->
-                <div class="mb-8 space-y-2">
-                    <h1 class="text-2xl font-bold tracking-tight">Gallery</h1>
-                    <p class="text-sm text-muted-foreground">
-                        All captured website screenshots
-                    </p>
-                </div>
+  <main class="pt-20">
+    <section class="container-wrapper">
+      <div class="py-8 px-4">
+        <!-- Header -->
+        <div class="mb-8 space-y-2">
+          <h1 class="text-2xl font-bold tracking-tight">Gallery</h1>
+          <p class="text-sm text-muted-foreground">All captured website screenshots</p>
+        </div>
 
-                <!-- Gallery Component -->
-                <Gallery client:load />
-            </div>
-        </section>
-    </main>
+        <!-- Gallery Component -->
+        <Gallery client:load />
+      </div>
+    </section>
+  </main>
 </Layout>

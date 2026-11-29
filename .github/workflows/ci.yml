@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Type check
+        run: pnpm check
+
+      - name: Unit tests (with coverage)
+        run: pnpm test:coverage
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
+
+      - name: Build
+        run: pnpm build
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: snapfromweb:ci
+
+      - name: Smoke test the image
+        run: |
+          docker run -d --name snapfromweb -p 4321:4321 \
+            -e SITE_URL=http://localhost:4321 \
+            -e MAX_CONCURRENCY=2 \
+            snapfromweb:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:4321/api/health/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://localhost:4321/api/health/
+          curl -fsS http://localhost:4321/api/ready/
+          curl -fsS -X POST http://localhost:4321/api/screenshot/ \
+            -H 'Content-Type: application/json' \
+            -d '{"urls":["https://example.com"]}' | tee /tmp/response.json
+          grep -q '"screenshot"' /tmp/response.json
+          # The GET form returns image bytes directly.
+          curl -fsS -o /tmp/shot.png -D /tmp/headers.txt \
+            'http://localhost:4321/api/screenshot/?url=https://example.com&format=webp'
+          grep -qi 'content-type: image/webp' /tmp/headers.txt
+          # Thumbnails are generated for the gallery grid.
+          curl -fsS -o /dev/null -D /tmp/thumb-headers.txt \
+            "http://localhost:4321$(grep -o '/i/[^"]*' /tmp/response.json | head -1).thumb.webp"
+          grep -qi 'content-type: image/webp' /tmp/thumb-headers.txt
+          curl -fsS http://localhost:4321/api/metrics/ | grep -q 'snapfromweb_captures_total'
+
+  # The split deployment: a browser-less app image talking to a browser host over
+  # the Playwright wire protocol. This is the only place that path is exercised.
+  docker-sidecar:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build app image (no browser)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: app
+          push: false
+          load: true
+          tags: snapfromweb:app-ci
+
+      - name: Build browser host image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.browser
+          push: false
+          load: true
+          tags: snapfromweb-browser:ci
+
+      - name: Smoke test the split deployment
+        run: |
+          docker network create sidecar
+          docker run -d --name browser --network sidecar \
+            -e BROWSER_WS_PATH=ci-secret \
+            --shm-size=1g \
+            snapfromweb-browser:ci
+          for i in $(seq 1 30); do
+            if docker inspect -f '{{.State.Health.Status}}' browser 2>/dev/null | grep -q healthy; then break; fi
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}}' browser
+          docker run -d --name snapfromweb --network sidecar -p 4321:4321 \
+            -e SITE_URL=http://localhost:4321 \
+            -e BROWSER_WS_ENDPOINT=ws://browser:3000/ci-secret \
+            -e MAX_CONCURRENCY=2 \
+            snapfromweb:app-ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:4321/api/health/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS -X POST http://localhost:4321/api/screenshot/ \
+            -H 'Content-Type: application/json' \
+            -d '{"urls":["https://example.com"]}' | tee /tmp/response.json
+          grep -q '"screenshot"' /tmp/response.json
+          # The browser host must outlive the app container it served.
+          docker restart snapfromweb
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:4321/api/health/ >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS -X POST http://localhost:4321/api/screenshot/ \
+            -H 'Content-Type: application/json' \
+            -d '{"urls":["https://www.wikipedia.org/"]}' | tee /tmp/response2.json
+          grep -q '"screenshot"' /tmp/response2.json

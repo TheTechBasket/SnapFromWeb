@@ -1,5 +1,5 @@
-@import "tailwindcss";
-@import "tw-animate-css";
+@import 'tailwindcss';
+@import 'tw-animate-css';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -42,7 +42,6 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 @utility container {
-
   @media (width >= --theme(--breakpoint-sm)) {
     max-width: none;
   }
@@ -129,11 +128,16 @@
   --sidebar-ring: oklch(0.41 0.159 10.272);
 }
 
-
-
-
-
 /* end shadcn/ui */
+
+/* Shiki dual themes (see `markdown.shikiConfig` in astro.config.ts and the
+   `Code` component in ApiDocs.astro). Shiki inlines the light colours and puts
+   the dark ones in CSS variables, so code blocks follow the site theme. */
+.dark .astro-code,
+.dark .astro-code span {
+  color: var(--shiki-dark) !important;
+  background-color: var(--shiki-dark-bg) !important;
+}
 
 @layer base {
   * {

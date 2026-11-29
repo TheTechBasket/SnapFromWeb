@@ -1,9 +1,12 @@
 # build output
 dist/
+coverage/
 # generated types
 .astro/
 
-# screenshots directory
+# screenshots directory (runtime state, never committed)
+data/
+# legacy location from earlier versions
 public/i/*
 !public/i/
 
@@ -15,6 +18,9 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+
+# scratch output from the Playwright/Patchright MCP browser tools
+.playwright-mcp/
 
 
 # environment variables

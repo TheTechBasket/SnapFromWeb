@@ -1,0 +1,44 @@
+# Runtime libraries for chromium-headless-shell on Debian bookworm.
+#
+# Shared by Dockerfile (all-in-one image) and Dockerfile.browser (browser host),
+# so both stay identical. This is the `ldd` set for chrome-headless-shell plus
+# the font stack, and deliberately excludes what `patchright install --with-deps`
+# would add for desktop/GPU/X usage (~230 MB of mesa, LLVM, z3, GTK, xvfb and
+# X bitmap fonts) that a headless browser running with --disable-gpu never loads.
+#
+# If a browser launch fails with a missing .so, add the package here.
+ca-certificates
+fonts-freefont-ttf
+fonts-ipafont-gothic
+fonts-liberation
+fonts-noto-color-emoji
+fonts-unifont
+fonts-wqy-zenhei
+libasound2
+libatk-bridge2.0-0
+libatk1.0-0
+libatspi2.0-0
+libcairo2
+libcups2
+libdbus-1-3
+libdrm2
+libfontconfig1
+libfreetype6
+libgbm1
+libglib2.0-0
+libharfbuzz0b
+libnspr4
+libnss3
+libpango-1.0-0
+libvulkan1
+libwayland-server0
+libx11-6
+libxcb1
+libxcomposite1
+libxdamage1
+libxext6
+libxfixes3
+libxi6
+libxkbcommon0
+libxrandr2
+libxrender1

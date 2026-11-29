@@ -1,0 +1,64 @@
+# Browser host image, for running the app without a browser (sidecar mode).
+#
+#   docker build -f Dockerfile.browser -t snapfromweb-browser .
+#   docker run -d --name browser --network snapfromweb \
+#     -e BROWSER_WS_PATH=$(openssl rand -hex 16) snapfromweb-browser
+#   # then start the app image with
+#   #   BROWSER_WS_ENDPOINT=ws://browser:3000/<BROWSER_WS_PATH>
+#
+# Only Patchright and Chromium live here, so this is a generic "headless browser
+# over the wire" image that several apps and replicas can share.
+# Its Patchright version is read from the app's package.json, so the two images
+# cannot drift apart (the wire protocol requires matching versions).
+# syntax=docker/dockerfile:1
+
+ARG NODE_VERSION=22
+
+# ---------------------------------------------------------------------------
+# Read the exact Patchright version the app is locked to.
+# ---------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS version
+COPY package.json /package.json
+RUN node -p "require('/package.json').dependencies.patchright.replace(/^[^0-9]*/, '')" > /patchright-version
+
+# ---------------------------------------------------------------------------
+# Browser host
+# ---------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim
+
+WORKDIR /browser
+ENV NODE_ENV=production \
+    BROWSER_PORT=3000 \
+    BROWSER_HOST=0.0.0.0 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+COPY --from=version /patchright-version /tmp/patchright-version
+COPY docker/browser-deps.txt /tmp/browser-deps.txt
+
+# Curated runtime libraries (see docker/browser-deps.txt) instead of
+# `patchright install --with-deps`, which adds ~230 MB of desktop/GPU/X-server
+# packages a headless browser with --disable-gpu never loads.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        $(grep -v '^#' /tmp/browser-deps.txt | xargs) \
+    && rm -rf /var/lib/apt/lists/* /tmp/browser-deps.txt
+
+# Installed in an empty directory (no package.json here), so only Patchright and
+# its driver land in node_modules. `--only-shell` installs
+# chromium-headless-shell instead of full Chrome.
+RUN npm install --no-save --no-audit --no-fund "patchright@$(cat /tmp/patchright-version)" \
+    && node ./node_modules/patchright/cli.js install --only-shell chromium \
+    && rm -rf /ms-playwright/ffmpeg-* /root/.cache /root/.npm /tmp/patchright-version
+
+# npm is only needed above; the host runs on plain node.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+
+COPY docker/browser-server.mjs ./browser-server.mjs
+
+USER node
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD node -e "const s=require('node:net').connect(Number(process.env.BROWSER_PORT||3000),'127.0.0.1');s.on('connect',()=>{s.end();process.exit(0)});s.on('error',()=>process.exit(1))"
+
+CMD ["node", "./browser-server.mjs"]

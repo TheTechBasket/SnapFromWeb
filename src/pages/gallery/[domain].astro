@@ -1,50 +1,35 @@
 ---
 import Layout from '@/layouts/Layout.astro';
 import { DomainGallery } from '@/components/DomainGallery';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { ArrowLeft01Icon } from '@hugeicons/core-free-icons';
 
 const { domain } = Astro.params;
 const decodedDomain = decodeURIComponent(domain || '');
 ---
 
 <Layout title={`${decodedDomain} - SnapFromWeb`}>
-    <main class="pt-20">
-        <section class="container-wrapper">
-            <div class="py-8 px-4">
-                <!-- Header -->
-                <div class="mb-8 flex items-center gap-4">
-                    <a
-                        href="/gallery/"
-                        class="p-2 rounded-lg hover:bg-muted transition-colors"
-                        title="Back to Gallery">
-                        <svg
-                            class="w-5 h-5"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M10 19l-7-7m0 0l7-7m-7 7h18"
-                            ></path>
-                        </svg>
-                    </a>
-                    <div>
-                        <h1 class="text-xl font-bold tracking-tight">
-                            {decodedDomain}
-                        </h1>
-                        <p class="text-sm text-muted-foreground">
-                            Screenshot timeline
-                        </p>
-                    </div>
-                </div>
+  <main class="pt-20">
+    <section class="container-wrapper">
+      <div class="py-8 px-4">
+        <!-- Header -->
+        <div class="mb-8 flex items-center gap-4">
+          <a
+            href="/gallery/"
+            class="p-2 rounded-lg hover:bg-muted transition-colors"
+            title="Back to Gallery"
+          >
+            <HugeiconsIcon icon={ArrowLeft01Icon} size={20} className="w-5 h-5" />
+          </a>
+          <div>
+            <h1 class="text-xl font-bold tracking-tight">{decodedDomain}</h1>
+            <p class="text-sm text-muted-foreground">Screenshot timeline</p>
+          </div>
+        </div>
 
-                <!-- Gallery -->
-                <DomainGallery
-                    client:load
-                    domain={decodedDomain}
-                />
-            </div>
-        </section>
-    </main>
+        <!-- Gallery -->
+        <DomainGallery client:load domain={decodedDomain} />
+      </div>
+    </section>
+  </main>
 </Layout>

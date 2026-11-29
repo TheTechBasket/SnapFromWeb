@@ -1,0 +1,29 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Baked into sitemap.xml at build time.
+        SITE_URL: ${SITE_URL:-http://localhost:4321}
+    image: snapfromweb:latest
+    ports:
+      - '4321:4321'
+    environment:
+      # Public origin used for sitemap.xml, robots.txt and screenshot URLs.
+      SITE_URL: ${SITE_URL:-http://localhost:4321}
+      MAX_CONCURRENCY: ${MAX_CONCURRENCY:-5}
+      MAX_URLS_PER_REQUEST: ${MAX_URLS_PER_REQUEST:-20}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-30}
+      # Retention is off by default; set e.g. 720 to prune after 30 days:
+      # SCREENSHOT_TTL_HOURS: 720
+    volumes:
+      # Persist captures across container restarts.
+      - screenshots:/data/i
+    # Chromium needs more than the default 64 MB of shared memory.
+    shm_size: '1gb'
+    init: true
+    restart: unless-stopped
+
+volumes:
+  screenshots:

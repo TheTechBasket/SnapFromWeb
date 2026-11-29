@@ -1,0 +1,32 @@
+# --- Build context hygiene ---
+# Never ship local state or dependencies into the image.
+bench
+node_modules
+dist
+.astro
+.git
+.github
+.vscode
+.idea
+.devcontainer
+.claude
+
+# Runtime-generated screenshots (they live in a volume, not the image)
+data
+public/i
+
+# Local env and logs
+.env
+.env.*
+!.env.example
+*.log
+pnpm-debug.log*
+
+# Docs and test files are not needed to run the app
+tests
+docs
+*.md
+!README.md
+Dockerfile*
+docker-compose*.yml
+.dockerignore

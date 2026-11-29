@@ -1,0 +1,13 @@
+# Not formatted on purpose.
+node_modules
+dist
+.astro
+public
+pnpm-lock.yaml
+coverage
+bench/results
+
+# Markdown is hand-wrapped (tables, diffs in docs) — Prettier would reflow it.
+*.md
+docs
+LICENSE
