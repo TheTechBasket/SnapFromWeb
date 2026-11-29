@@ -119,7 +119,7 @@ jobs:
         run: |
           docker network create sidecar
           docker run -d --name browser --network sidecar \
-            -e BROWSER_WS_PATH=ci-secret \
+            -e BROWSER_WS_PATH=ci-secret-0123456789abcdef \
             --shm-size=1g \
             snapfromweb-browser:ci
           for i in $(seq 1 30); do
@@ -129,7 +129,7 @@ jobs:
           docker inspect -f '{{.State.Health.Status}}' browser
           docker run -d --name snapfromweb --network sidecar -p 4321:4321 \
             -e SITE_URL=http://localhost:4321 \
-            -e BROWSER_WS_ENDPOINT=ws://browser:3000/ci-secret \
+            -e BROWSER_WS_ENDPOINT=ws://browser:3000/ci-secret-0123456789abcdef \
             -e MAX_CONCURRENCY=2 \
             snapfromweb:app-ci
           for i in $(seq 1 30); do
