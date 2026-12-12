@@ -68,12 +68,12 @@ beforeEach(() => {
   mocks.takeScreenshots.mockReset();
   mocks.takeScreenshotOfUrl.mockReset();
   mocks.takeScreenshots.mockImplementation(async (urls: string[]) =>
-    urls.map((url) => ({ url, success: true, path: `/fake/${encodeURIComponent(url)}.png` })),
+    urls.map((url) => ({ url, success: true, path: getScreenshotPath(url) })),
   );
   mocks.takeScreenshotOfUrl.mockResolvedValue({
     url: 'https://a.com',
     success: true,
-    path: '/fake/a.com/shot.png',
+    path: getScreenshotPath('https://a.com'),
   });
   resetMetrics();
   useEnv({});
@@ -235,6 +235,61 @@ describe('POST /api/screenshot', () => {
     });
   });
 
+  it('builds the URL from the file that was written, not from the clock', async () => {
+    // Captured at 10:59, answered after 11:00: the file is under hour 10.
+    const started = new Date(2026, 0, 2, 10, 59);
+    const written = getScreenshotPath('https://a.com', started, 'webp');
+    mocks.takeScreenshots.mockResolvedValue([
+      { url: 'https://a.com', success: true, path: written },
+    ]);
+
+    const response = await POST(
+      makeContext({ urls: ['https://a.com'], options: { format: 'webp' } }),
+    );
+    const body = await response.json();
+    const fileName = written.split('/').pop();
+
+    expect(fileName).toContain('20260102-10');
+    expect(body.data.urls[0].screenshot).toBe(`https://shots.test/i/a.com/${fileName}`);
+    expect(body.data.urls[0].thumb).toBe(`https://shots.test/i/a.com/${fileName}.thumb.webp`);
+  });
+
+  it('reports a busy server per URL with its own code', async () => {
+    mocks.takeScreenshots.mockResolvedValue([
+      {
+        url: 'https://a.com',
+        success: false,
+        error: 'Server is busy, try again later',
+        code: 'service_unavailable',
+      },
+    ]);
+
+    const body = await (await POST(makeContext({ urls: ['https://a.com'] }))).json();
+    expect(body.data.urls[0]).toEqual({
+      original: 'https://a.com',
+      error: 'Server is busy, try again later',
+      code: 'service_unavailable',
+    });
+  });
+
+  it('counts every URL of a batch against the rate limit', async () => {
+    useEnv({ RATE_LIMIT_MAX: '5' });
+
+    const first = await POST(
+      makeContext({ urls: ['https://a.com', 'https://b.com', 'https://c.com'] }),
+    );
+    expect(first.status).toBe(200);
+    expect(first.headers.get('X-RateLimit-Remaining')).toBe('2');
+
+    // Three more do not fit in the two that are left.
+    const blocked = await POST(
+      makeContext({ urls: ['https://d.com', 'https://e.com', 'https://f.com'] }),
+    );
+    expect(blocked.status).toBe(429);
+    await expect(blocked.json()).resolves.toMatchObject({ code: 'rate_limited' });
+    expect(mocks.takeScreenshots).toHaveBeenCalledTimes(1);
+  });
+
   it('sets rate-limit and safety headers', async () => {
     const response = await POST(makeContext({ urls: ['https://a.com'] }));
     expect(response.headers.get('X-RateLimit-Limit')).toBe('50');
@@ -328,6 +383,18 @@ describe('GET /api/screenshot', () => {
       code: 'capture_failed',
       error: 'timeout',
     });
+  });
+
+  it('reports a busy server as 503', async () => {
+    mocks.takeScreenshotOfUrl.mockResolvedValue({
+      url: 'https://a.com',
+      success: false,
+      error: 'Server is busy, try again later',
+      code: 'service_unavailable',
+    });
+    const response = await GET(makeGetContext('url=https%3A%2F%2Fa.com'));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ code: 'service_unavailable' });
   });
 
   it('rejects a blocked URL without capturing', async () => {

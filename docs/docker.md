@@ -33,8 +33,8 @@ docker run --rm -p 4321:4321 -v snapshots:/data/i \
 Then open <http://localhost:4321>. `GET /api/health/` is the liveness probe used
 by the image `HEALTHCHECK`; `GET /api/ready/` additionally checks that the browser
 is reachable and `/data/i` is writable, so use it for orchestrator readiness
-probes. `GET /api/metrics/` exposes Prometheus metrics (token-protect it with
-`METRICS_TOKEN` if the app is public).
+probes. `GET /api/metrics/` exposes Prometheus metrics once `METRICS_TOKEN` is
+set (scrapers send `Authorization: Bearer <token>`); it is off by default.
 
 ## Stages
 

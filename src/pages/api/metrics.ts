@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { getConfig } from '@/lib/config';
 import { errorResponse } from '@/lib/http';
 import { renderMetrics } from '@/lib/metrics';
@@ -6,9 +7,17 @@ import { renderMetrics } from '@/lib/metrics';
 /**
  * Prometheus metrics for scrapers.
  *
- * Per-process: with several replicas each one exposes its own series. Disable
- * with `METRICS_ENABLED=false`, or require a bearer token with `METRICS_TOKEN`.
+ * Per-process: with several replicas each one exposes its own series. Off by
+ * default: set `METRICS_TOKEN` to serve it to scrapers that send the bearer
+ * token, or `METRICS_ENABLED=true` alone to serve it without one.
  */
+
+/** Compare in constant time. Hashing first makes both sides the same length. */
+function tokensMatch(provided: string, expected: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  return timingSafeEqual(digest(provided), digest(expected));
+}
+
 export const GET: APIRoute = async ({ request }) => {
   const config = getConfig();
 
@@ -17,8 +26,8 @@ export const GET: APIRoute = async ({ request }) => {
   }
 
   if (config.metricsToken) {
-    const provided = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
-    if (provided !== config.metricsToken) {
+    const provided = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+    if (!provided || !tokensMatch(provided, config.metricsToken)) {
       return errorResponse({
         status: 401,
         code: 'invalid_request',

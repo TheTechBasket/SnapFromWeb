@@ -93,7 +93,13 @@ export interface AppConfig {
   maxUrlsPerRequest: number;
   /** Hard cap on the request body size in bytes. */
   maxBodyBytes: number;
-  /** Allowed requests per client per window. */
+  /** Captures that may wait for a free slot. More are refused as busy. */
+  maxQueueSize: number;
+  /** How long a capture may wait for a free slot, in ms. */
+  queueTimeoutMs: number;
+  /** Tallest `fullPage` capture, in device pixels. Longer pages are cut off. */
+  maxFullPageHeight: number;
+  /** Allowed captures (URLs) per client per window. */
   rateLimitMax: number;
   /** Rate limit window in ms. */
   rateLimitWindowMs: number;
@@ -125,7 +131,10 @@ export interface AppConfig {
   thumbnailQuality: number;
   /** How long to wait for in-flight captures while shutting down. */
   shutdownTimeoutMs: number;
-  /** Expose Prometheus metrics at `/api/metrics/`. */
+  /**
+   * Expose Prometheus metrics at `/api/metrics/`. Off by default unless a
+   * token is set, so the endpoint is never public by accident.
+   */
   metricsEnabled: boolean;
   /** When set, `/api/metrics/` requires `Authorization: Bearer <token>`. */
   metricsToken: string | null;
@@ -148,6 +157,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     retryLimit: toInt(env.RETRY_LIMIT, 2, 0),
     maxUrlsPerRequest: toInt(env.MAX_URLS_PER_REQUEST, 20, 1),
     maxBodyBytes: toInt(env.MAX_BODY_BYTES, 64 * 1024, 1024),
+    maxQueueSize: toInt(env.MAX_QUEUE_SIZE, 100, 0),
+    queueTimeoutMs: toInt(env.QUEUE_TIMEOUT_MS, 30_000, 1_000),
+    maxFullPageHeight: toInt(env.MAX_FULL_PAGE_HEIGHT, 16_384, 240),
     rateLimitMax: toInt(env.RATE_LIMIT_MAX, 30, 1),
     rateLimitWindowMs: toInt(env.RATE_LIMIT_WINDOW_MS, 60_000, 1_000),
     screenshotTtlHours: toInt(env.SCREENSHOT_TTL_HOURS, 0, 0),
@@ -162,7 +174,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     thumbnailWidth: Math.min(2048, toInt(env.THUMBNAIL_WIDTH, 480, 0)),
     thumbnailQuality: Math.min(100, toInt(env.THUMBNAIL_QUALITY, 70, 1)),
     shutdownTimeoutMs: toInt(env.SHUTDOWN_TIMEOUT_MS, 10_000, 0),
-    metricsEnabled: toBool(env.METRICS_ENABLED, true),
+    metricsEnabled: toBool(env.METRICS_ENABLED, Boolean(cleanValue(env.METRICS_TOKEN))),
     metricsToken: cleanValue(env.METRICS_TOKEN) || null,
     logConfig: toBool(env.LOG_CONFIG, !isTest),
   };
@@ -206,6 +218,8 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     retryLimit: config.retryLimit,
     maxUrlsPerRequest: config.maxUrlsPerRequest,
     maxBodyBytes: config.maxBodyBytes,
+    queue: `${config.maxQueueSize} waiting, ${config.queueTimeoutMs}ms`,
+    maxFullPageHeight: config.maxFullPageHeight,
     rateLimit: `${config.rateLimitMax}/${config.rateLimitWindowMs}ms`,
     screenshotTtlHours: config.screenshotTtlHours || 'off',
     cleanupIntervalMs: config.cleanupIntervalMs,
@@ -218,7 +232,7 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     metrics: config.metricsEnabled
       ? config.metricsToken
         ? 'enabled+token'
-        : 'enabled'
+        : 'enabled (public)'
       : 'disabled',
   };
 }

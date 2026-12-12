@@ -66,6 +66,7 @@ jobs:
           docker run -d --name snapfromweb -p 4321:4321 \
             -e SITE_URL=http://localhost:4321 \
             -e MAX_CONCURRENCY=2 \
+            -e METRICS_TOKEN=ci-metrics-token \
             snapfromweb:ci
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:4321/api/health/ >/dev/null; then break; fi
@@ -85,7 +86,10 @@ jobs:
           curl -fsS -o /dev/null -D /tmp/thumb-headers.txt \
             "http://localhost:4321$(grep -o '/i/[^"]*' /tmp/response.json | head -1).thumb.webp"
           grep -qi 'content-type: image/webp' /tmp/thumb-headers.txt
-          curl -fsS http://localhost:4321/api/metrics/ | grep -q 'snapfromweb_captures_total'
+          # Metrics need the token: without it the endpoint answers 401.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:4321/api/metrics/)" = 401
+          curl -fsS -H 'Authorization: Bearer ci-metrics-token' http://localhost:4321/api/metrics/ \
+            | grep -q 'snapfromweb_captures_total'
 
   # The split deployment: a browser-less app image talking to a browser host over
   # the Playwright wire protocol. This is the only place that path is exercised.

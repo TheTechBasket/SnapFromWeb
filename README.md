@@ -58,8 +58,9 @@ For multiple URLs:
 ```
 
 `{ "url": "https://example.com" }` is also accepted. Limits: 20 URLs per request
-(`MAX_URLS_PER_REQUEST`), 64 KB body (`MAX_BODY_BYTES`), 30 requests/minute per
-client (`RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`). Only `http`/`https` on ports
+(`MAX_URLS_PER_REQUEST`), 64 KB body (`MAX_BODY_BYTES`), 30 captures/minute per
+client (`RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`). Every URL in a request counts
+as one capture, and an IPv6 client is identified by its /64. Only `http`/`https` on ports
 80/443 are accepted, and private/loopback/metadata targets are rejected (set
 `ALLOW_PRIVATE_HOSTS=true` to allow them for local development).
 
@@ -136,6 +137,11 @@ of `screenshot`:
 }
 ```
 
+The `error` text is deliberately generic (an upstream HTTP status, a timeout or
+"Failed to capture screenshot"); the browser's own error detail is only logged.
+An entry with `code: "service_unavailable"` was not attempted because the capture
+queue was full: retry it later.
+
 #### Status codes
 
 | Code | Meaning                                                              |
@@ -146,7 +152,7 @@ of `screenshot`:
 | 429  | Rate limit exceeded (see `Retry-After`)                               |
 | 500  | Unexpected server error                                               |
 | 502  | `GET` form only: the page could not be captured                       |
-| 503  | Server is shutting down                                               |
+| 503  | Server is shutting down, or (`GET` form) the capture queue is full    |
 
 Every error body is `{ "success": false, "code": "...", "error": "...", "data": {} }`.
 `code` is the contract (`invalid_request`, `body_too_large`, `rate_limited`,
@@ -191,9 +197,11 @@ registration.
 ### GET /api/metrics
 
 Prometheus text format: captures by result, capture duration histogram, in-flight
-captures, rejections by reason, rate-limit hits and HTTP responses by route. Set
-`METRICS_TOKEN` to require `Authorization: Bearer <token>`, or
-`METRICS_ENABLED=false` to disable the endpoint.
+captures, rejections by reason, rate-limit hits and HTTP responses by route.
+
+The endpoint is off by default (`404`). Set `METRICS_TOKEN` to turn it on for
+scrapers that send `Authorization: Bearer <token>`. `METRICS_ENABLED=true`
+without a token serves it to anyone who can reach the app.
 
 ### GET /i/{domain}/{file}.{png,jpg,webp}
 
@@ -212,14 +220,16 @@ Copy `.env.example` to `.env` and adjust. Highlights:
 | `MAX_CONCURRENCY`                                      | `10`         | Pages captured in parallel                           |
 | `PAGE_LOAD_TIMEOUT` / `RETRY_LIMIT`                    | `30000` / `2`| Navigation timeout (0 = none) and extra retries      |
 | `MAX_URLS_PER_REQUEST` / `MAX_BODY_BYTES`              | `20` / `65536`| Request caps                                        |
-| `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`              | `30` / `60000`| Per-client fixed window                             |
+| `MAX_QUEUE_SIZE` / `QUEUE_TIMEOUT_MS`                  | `100` / `30000`| Captures waiting for a slot, and how long they wait |
+| `MAX_FULL_PAGE_HEIGHT`                                 | `16384`      | Tallest `fullPage` capture in pixels (cut off after) |
+| `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS`              | `30` / `60000`| Captures (URLs) per client per window               |
 | `ALLOW_PRIVATE_HOSTS`                                  | `false`      | Allow localhost/private targets (dev only)           |
-| `TRUST_PROXY_HEADERS`                                  | `false`      | Trust `x-forwarded-for` / `x-real-ip`                |
+| `TRUST_PROXY_HEADERS`                                  | `false`      | Trust `x-forwarded-for` (last entry) / `x-real-ip`   |
 | `SCREENSHOTS_DIR`                                      | `data/i`     | Where captures are stored (outside `public/`)        |
 | `SCREENSHOT_TTL_HOURS` / `CLEANUP_INTERVAL_MS`          | `0` / `1h`   | Retention of expired captures (`0` = keep forever)   |
 | `THUMBNAIL_WIDTH` / `THUMBNAIL_QUALITY`                | `480` / `70` | Gallery WebP previews (`0` disables them)            |
 | `SHUTDOWN_TIMEOUT_MS`                                  | `10000`      | How long in-flight captures may finish on SIGTERM    |
-| `METRICS_ENABLED` / `METRICS_TOKEN`                    | `true` / –   | Prometheus endpoint, optionally token-protected      |
+| `METRICS_ENABLED` / `METRICS_TOKEN`                    | off / –      | Prometheus endpoint: on when a token is set          |
 | `LOG_CONFIG`                                           | `true`       | Log the effective config (redacted) at startup       |
 
 ## Development

@@ -36,7 +36,10 @@ arbitrary URLs with a browser:
   resolves again when navigating. If you need a hard guarantee, add an egress
   firewall or HTTP proxy that only permits public addresses.
 - `TRUST_PROXY_HEADERS=true` makes the rate limiter believe
-  `x-forwarded-for`/`x-real-ip`. Only enable it behind a proxy that overwrites
-  those headers.
+  `x-forwarded-for`/`x-real-ip`. Only the last `x-forwarded-for` entry is used
+  (the one your proxy appends), so enable it only when exactly one trusted proxy
+  sits in front of the app and clients cannot reach the app directly.
+- `/api/metrics/` is off unless `METRICS_TOKEN` is set. `METRICS_ENABLED=true`
+  without a token makes it public.
 - `ALLOW_PRIVATE_HOSTS=true` disables the SSRF guard's private-network checks.
   Use it for local development only.

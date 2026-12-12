@@ -14,7 +14,8 @@ internationalise poorly.
 Every error response has a top-level `code` from a closed set, next to the
 human-readable `error` string. Per-URL entries carry the same `code` field, using
 the SSRF guard's rejection reason (`private-address`, `blocked-host`,
-`unsupported-protocol`, ...) or `capture_failed`.
+`unsupported-protocol`, ...), `capture_failed`, or `service_unavailable` when the
+capture queue was full and the URL was not attempted.
 
 Codes: `invalid_request`, `body_too_large`, `rate_limited`, `no_valid_urls`,
 `too_many_urls`, `url_not_allowed`, `capture_failed`, `not_found`,
