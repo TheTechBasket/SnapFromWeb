@@ -8,9 +8,8 @@ import { getClientKey, getScreenshotRateLimiter } from '@/lib/rate-limit';
 import { parseScreenshotOptions, type ImageFormat } from '@/lib/screenshot-options';
 import {
   contentTypeForFileName,
-  getPublicScreenshotUrl,
+  getPublicPathForFile,
   getThumbnailPublicPath,
-  getScreenshotPublicPath,
   loadScreenshotFile,
 } from '@/lib/storage';
 import { assertSafeUrl, UrlNotAllowedError, type UrlRejectionReason } from '@/lib/url-guard';
@@ -85,11 +84,17 @@ interface RateLimitOutcome {
   headers: Record<string, string>;
 }
 
-/** Rate limit check shared by both verbs. */
-function enforceRateLimit(context: APIContext): RateLimitOutcome {
+/**
+ * Rate limit check shared by both verbs. The budget is counted in captures:
+ * every request costs one up front (so malformed requests are not free), and a
+ * batch then pays for each URL beyond the first.
+ */
+function enforceRateLimit(context: APIContext, cost: number): RateLimitOutcome {
   const config = getConfig();
   const decision = getScreenshotRateLimiter().check(
     getClientKey(context.request.headers, context.clientAddress, config.trustProxyHeaders),
+    Date.now(),
+    cost,
   );
 
   const headers = {
@@ -116,9 +121,10 @@ export const POST: APIRoute = async (context) => {
   const config = getConfig();
 
   try {
-    const limited = enforceRateLimit(context);
-    if (limited.response) return limited.response;
-    const rateHeaders = limited.headers;
+    // 1. Refuse a client that is out of budget before reading the body.
+    const precheck = enforceRateLimit(context, 1);
+    if (precheck.response) return precheck.response;
+    let rateHeaders = precheck.headers;
 
     // 2. Body size limits (declared and actual).
     const declaredLength = Number(context.request.headers.get('content-length') ?? '');
@@ -177,6 +183,13 @@ export const POST: APIRoute = async (context) => {
       });
     }
 
+    // Every URL is a capture, so every URL counts against the rate limit.
+    if (candidates.length > 1) {
+      const limited = enforceRateLimit(context, candidates.length - 1);
+      if (limited.response) return limited.response;
+      rateHeaders = limited.headers;
+    }
+
     // 4. Capture options.
     const { options, problems } = parseScreenshotOptions((body as { options?: unknown })?.options);
     if (problems.length > 0) {
@@ -221,14 +234,14 @@ export const POST: APIRoute = async (context) => {
 
       const result = byUrl.get(entry.original);
       if (result?.success && result.path) {
-        const publicPath = getScreenshotPublicPath(entry.original, new Date(), options.format);
+        // From the file that was written, not from the clock: a capture that
+        // crosses the hour is stored under the hour it started in.
+        const publicPath = getPublicPathForFile(result.path);
+        const base = config.baseUrl ?? context.url.origin;
         return {
           original: entry.original,
-          screenshot: getPublicScreenshotUrl(entry.original, context, new Date(), options.format),
-          thumb: new URL(
-            getThumbnailPublicPath(publicPath),
-            getConfig().baseUrl ?? context.url.origin,
-          ).toString(),
+          screenshot: new URL(publicPath, base).toString(),
+          thumb: new URL(getThumbnailPublicPath(publicPath), base).toString(),
           format: options.format,
           cached: result.cached === true,
         };
@@ -236,7 +249,7 @@ export const POST: APIRoute = async (context) => {
       return {
         original: entry.original,
         error: result?.error ?? 'Failed to capture screenshot',
-        code: 'capture_failed',
+        code: result?.code ?? 'capture_failed',
       };
     });
 
@@ -271,7 +284,7 @@ export const GET: APIRoute = async (context) => {
   const config = getConfig();
 
   try {
-    const limited = enforceRateLimit(context);
+    const limited = enforceRateLimit(context, 1);
     if (limited.response) return limited.response;
     const rateHeaders = limited.headers;
 
@@ -334,11 +347,13 @@ export const GET: APIRoute = async (context) => {
 
     const result = await takeScreenshotOfUrl(original, { options, refresh });
     if (!result.success || !result.path) {
+      const code = result.code ?? 'capture_failed';
+      const message = result.error ?? 'Failed to capture screenshot';
       return errorResponse({
-        status: 502,
-        code: 'capture_failed',
-        error: result.error ?? 'Failed to capture screenshot',
-        data: { urls: [{ original, error: result.error, code: 'capture_failed' }] },
+        status: code === 'service_unavailable' ? 503 : 502,
+        code,
+        error: message,
+        data: { urls: [{ original, error: message, code }] },
         headers: rateHeaders,
       });
     }

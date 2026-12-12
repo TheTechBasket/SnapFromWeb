@@ -95,9 +95,15 @@ describe('config', () => {
     expect(config.thumbnailWidth).toBe(480);
     expect(config.thumbnailQuality).toBe(70);
     expect(config.shutdownTimeoutMs).toBe(10_000);
-    expect(config.metricsEnabled).toBe(true);
+    // Metrics are never public by accident: off unless a token or an explicit opt-in.
+    expect(config.metricsEnabled).toBe(false);
     expect(config.metricsToken).toBeNull();
+    expect(loadConfig({ METRICS_TOKEN: 's3cret' }).metricsEnabled).toBe(true);
+    expect(loadConfig({ METRICS_ENABLED: 'true' }).metricsEnabled).toBe(true);
     expect(config.logConfig).toBe(true);
+    expect(config.maxQueueSize).toBe(100);
+    expect(config.queueTimeoutMs).toBe(30_000);
+    expect(config.maxFullPageHeight).toBe(16_384);
 
     const tuned = loadConfig({
       NODE_ENV: 'production',
@@ -293,6 +299,39 @@ describe('cleanup', () => {
     expect(result.removedFiles).toBe(1);
     expect(await import('node:fs/promises').then((fs) => fs.readdir(domainDir))).toEqual([
       'new.png',
+    ]);
+  });
+
+  it('removes every capture format and its thumbnail, and orphaned thumbnails', async () => {
+    const dir = await tmpDir();
+    const { mkdir, writeFile, utimes, readdir } = await import('node:fs/promises');
+    const domainDir = path.join(dir, 'example.com');
+    await mkdir(domainDir, { recursive: true });
+
+    const now = Date.now();
+    const old = new Date(now - 48 * 3_600_000);
+    const expired = ['a.png', 'b.jpg', 'c.jpeg', 'd.webp'];
+    for (const name of expired) {
+      await writeFile(path.join(domainDir, name), 'shot');
+      await utimes(path.join(domainDir, name), old, old);
+      // Thumbnails are newer than the capture (generated on first view).
+      await writeFile(path.join(domainDir, `${name}.thumb.webp`), 'thumb');
+    }
+    // A thumbnail whose screenshot no longer exists.
+    await writeFile(path.join(domainDir, 'gone.png.thumb.webp'), 'thumb');
+    // A recent capture and its thumbnail stay, and so does an unrelated file.
+    await writeFile(path.join(domainDir, 'new.webp'), 'shot');
+    await writeFile(path.join(domainDir, 'new.webp.thumb.webp'), 'thumb');
+    await writeFile(path.join(domainDir, 'notes.txt'), 'keep');
+
+    const result = await pruneScreenshots({ dir, retentionHours: 24, now });
+
+    expect(result.removedFiles).toBe(9);
+    expect(result.bytesFreed).toBe(4 * 4 + 5 * 5);
+    expect((await readdir(domainDir)).sort()).toEqual([
+      'new.webp',
+      'new.webp.thumb.webp',
+      'notes.txt',
     ]);
   });
 

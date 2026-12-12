@@ -1,4 +1,3 @@
-import type { APIContext } from 'astro';
 import { createHash } from 'node:crypto';
 import fs from 'fs-extra';
 import path from 'node:path';
@@ -66,6 +65,20 @@ export function getScreenshotPublicPath(
 }
 
 /**
+ * Public path (`i/<domain>/<file>`) of a screenshot file on disk.
+ *
+ * Derived from where the file actually is, not from the clock: a capture that
+ * starts at 10:59 is stored under hour 10 even if it finishes at 11:00.
+ */
+export function getPublicPathForFile(filePath: string): string {
+  const relative = path.relative(getScreenshotsDir(), filePath);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error('screenshot file is outside the screenshots directory');
+  }
+  return ['i', ...relative.split(path.sep)].map(encodeURIComponent).join('/');
+}
+
+/**
  * Check if a valid cached screenshot exists (within the current hour).
  *
  * Only default renders are cached — an options-bearing request always renders
@@ -78,23 +91,6 @@ export async function getCachedScreenshotPath(
   const currentPath = getScreenshotPath(url, now);
   if (await fileExists(currentPath)) return currentPath;
   return null;
-}
-
-/**
- * Absolute URL for a freshly captured screenshot.
- *
- * Uses the configured public origin (`SITE_URL` / `PUBLIC_BASE_URL`) when set,
- * so the response does not depend on spoofable request headers. Falls back to
- * the origin Astro derived from the request.
- */
-export function getPublicScreenshotUrl(
-  url: string,
-  context: APIContext,
-  now: Date = new Date(),
-  format: ImageFormat = 'png',
-): string {
-  const base = getConfig().baseUrl ?? context.url.origin;
-  return new URL(getScreenshotPublicPath(url, now, format), base).toString();
 }
 
 /**

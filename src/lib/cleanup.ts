@@ -2,7 +2,12 @@ import fs from 'fs-extra';
 import path from 'node:path';
 import { getConfig } from '@/lib/config';
 import { invalidateGalleryIndex } from '@/lib/gallery-index';
-import { getScreenshotsDir } from '@/lib/storage';
+import {
+  getScreenshotsDir,
+  getThumbnailFileName,
+  isScreenshotFileName,
+  isThumbnailFileName,
+} from '@/lib/storage';
 
 /**
  * Screenshots are cached per hour and never reused across hours, so without a
@@ -53,23 +58,50 @@ export async function pruneScreenshots(options: PruneOptions = {}): Promise<Prun
         return;
       }
 
-      const removed = await Promise.all(
-        files
-          .filter((file) => file.isFile() && file.name.endsWith('.png'))
-          .map(async (file) => {
-            const filePath = path.join(domainPath, file.name);
-            try {
-              const stats = await fs.stat(filePath);
-              if (stats.mtimeMs >= cutoff) return null;
-              await fs.unlink(filePath);
-              return stats.size;
-            } catch {
-              return null;
-            }
-          }),
+      const names = files.filter((file) => file.isFile()).map((file) => file.name);
+      const present = new Set(names);
+
+      /** Delete one file; resolves to its size, or `null` if it is already gone. */
+      const remove = async (name: string): Promise<number | null> => {
+        const filePath = path.join(domainPath, name);
+        try {
+          const { size } = await fs.stat(filePath);
+          await fs.unlink(filePath);
+          return size;
+        } catch {
+          return null;
+        }
+      };
+
+      // Every capture format (png, jpg, webp), each with its thumbnail. The
+      // thumbnail goes with its screenshot whatever its own age: it may have
+      // been generated long after the capture.
+      const expired = await Promise.all(
+        names.filter(isScreenshotFileName).map(async (name) => {
+          try {
+            const stats = await fs.stat(path.join(domainPath, name));
+            if (stats.mtimeMs >= cutoff) return [];
+          } catch {
+            return [];
+          }
+          const thumbnail = getThumbnailFileName(name);
+          present.delete(name);
+          return Promise.all([remove(name), present.has(thumbnail) ? remove(thumbnail) : null]);
+        }),
       );
 
-      for (const size of removed) {
+      // Thumbnails whose screenshot is gone (deleted by hand or by an older
+      // version of this task) would otherwise stay forever.
+      const orphans = await Promise.all(
+        names
+          .filter(
+            (name) =>
+              isThumbnailFileName(name) && !present.has(name.replace(/\.thumb\.webp$/i, '')),
+          )
+          .map((name) => remove(name)),
+      );
+
+      for (const size of [...expired.flat(), ...orphans]) {
         if (size === null) continue;
         result.removedFiles += 1;
         result.bytesFreed += size;

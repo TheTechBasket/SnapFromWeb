@@ -57,6 +57,7 @@ interface FakePage {
   waitForSelector: ReturnType<typeof vi.fn>;
   waitForTimeout: ReturnType<typeof vi.fn>;
   screenshot: ReturnType<typeof vi.fn>;
+  evaluate: ReturnType<typeof vi.fn>;
 }
 
 let page: FakePage;
@@ -80,6 +81,8 @@ function buildBrowser(status = 200) {
     waitForSelector: vi.fn(async () => {}),
     waitForTimeout: vi.fn(async () => {}),
     screenshot: vi.fn(async () => Buffer.from('fake-image')),
+    // Page height, read before a full-page capture.
+    evaluate: vi.fn(async () => 2_000),
   };
   context = {
     newPage: vi.fn(async () => page),
@@ -167,7 +170,12 @@ describe('capture', () => {
     });
     expect(page.waitForSelector).toHaveBeenCalledWith('#app', { timeout: 5000, state: 'attached' });
     expect(page.waitForTimeout).toHaveBeenCalledWith(900);
-    expect(page.screenshot).toHaveBeenCalledWith({ type: 'webp', quality: 60, fullPage: true });
+    expect(page.screenshot).toHaveBeenCalledWith({
+      type: 'webp',
+      quality: 60,
+      fullPage: true,
+      clip: undefined,
+    });
     // The file is written with the extension of the requested format.
     expect(mocks.saveScreenshot).toHaveBeenCalledWith(
       expect.anything(),
@@ -242,6 +250,129 @@ describe('capture', () => {
 
     expect(attempts).toBe(3);
     expect(result.success).toBe(true);
+  });
+
+  it('cuts a full-page capture off at MAX_FULL_PAGE_HEIGHT', async () => {
+    useEnv({ MAX_FULL_PAGE_HEIGHT: '8000' });
+    page.evaluate.mockResolvedValue(1_000_000);
+    const { options } = parseScreenshotOptions({
+      fullPage: true,
+      width: 1280,
+      deviceScaleFactor: 2,
+    });
+
+    const result = await takeScreenshotOfUrl('https://example.com/', { options, refresh: true });
+
+    expect(result.success).toBe(true);
+    // The cap is in device pixels: 8000 / 2 CSS pixels.
+    expect(page.screenshot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fullPage: true,
+        clip: { x: 0, y: 0, width: 1280, height: 4000 },
+      }),
+    );
+  });
+
+  it('never returns browser error text to the client', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    page.goto.mockRejectedValue(
+      new Error('page.goto: net::ERR_CONNECTION_REFUSED at http://10.0.0.5:8080/admin'),
+    );
+
+    const result = await takeScreenshotOfUrl('https://example.com/', { refresh: true });
+
+    expect(result).toMatchObject({
+      success: false,
+      error: 'Failed to capture screenshot',
+      code: 'capture_failed',
+    });
+    // The detail is still logged for the operator.
+    expect(error.mock.calls.flat().join(' ')).toContain('ERR_CONNECTION_REFUSED');
+  });
+
+  it('does not retry a timeout', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useEnv({ RETRY_LIMIT: '2' });
+    const timeout = new Error('page.goto: Timeout 5000ms exceeded.');
+    timeout.name = 'TimeoutError';
+    page.goto.mockRejectedValue(timeout);
+
+    const result = await takeScreenshotOfUrl('https://example.com/', { refresh: true });
+
+    expect(page.goto).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      success: false,
+      error: 'Timed out while loading the page',
+      code: 'capture_failed',
+    });
+  });
+
+  it('refuses work beyond the queue cap and gives up waiting after the queue timeout', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useEnv({ MAX_CONCURRENCY: '1', MAX_QUEUE_SIZE: '1', QUEUE_TIMEOUT_MS: '1000' });
+    vi.useFakeTimers();
+
+    try {
+      // The first capture holds the only slot until released.
+      let release = () => {};
+      page.goto.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve({ status: () => 200 });
+          }),
+      );
+
+      const running = takeScreenshotOfUrl('https://a.com/', { refresh: true });
+      await vi.advanceTimersByTimeAsync(0);
+      const queued = takeScreenshotOfUrl('https://b.com/', { refresh: true });
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Slot taken, queue full: refused at once.
+      await expect(takeScreenshotOfUrl('https://c.com/', { refresh: true })).resolves.toMatchObject(
+        {
+          success: false,
+          error: 'Server is busy, try again later',
+          code: 'service_unavailable',
+        },
+      );
+
+      // The queued one gives up after QUEUE_TIMEOUT_MS.
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(queued).resolves.toMatchObject({
+        success: false,
+        code: 'service_unavailable',
+      });
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(running).resolves.toMatchObject({ success: true });
+      expect(page.goto).toHaveBeenCalledTimes(1);
+      expect(renderMetrics()).toContain('snapfromweb_captures_total{result="busy"} 2');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops a capture that exceeds its deadline and frees the slot', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers();
+
+    try {
+      // A screenshot call that never settles (a page that hangs the encoder).
+      page.screenshot.mockImplementation(() => new Promise(() => {}));
+      const { options } = parseScreenshotOptions({ timeout: 5000 });
+
+      const hung = takeScreenshotOfUrl('https://example.com/', { options, refresh: true });
+      await vi.advanceTimersByTimeAsync(5_000 + 30_000);
+
+      await expect(hung).resolves.toMatchObject({
+        success: false,
+        error: 'Timed out while loading the page',
+      });
+      expect(context.close).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('records metrics for successes, failures and durations', async () => {

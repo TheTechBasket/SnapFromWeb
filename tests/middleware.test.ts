@@ -97,6 +97,7 @@ describe('middleware', () => {
   });
 
   it('counts requests for metrics', async () => {
+    useEnv({ METRICS_ENABLED: 'true' });
     await call(
       context('/api/screenshot/?url=https://a.com'),
       async () => new Response('{}', { status: 200 }),

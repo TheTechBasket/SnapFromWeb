@@ -248,7 +248,15 @@ describe('ops endpoints', () => {
     await expect(response.json()).resolves.toMatchObject({ data: { status: 'not-ready' } });
   });
 
+  it('keeps metrics off unless enabled or given a token', async () => {
+    const response = await metrics({
+      request: new Request('https://shots.test/api/metrics/'),
+    } as never);
+    expect(response.status).toBe(404);
+  });
+
   it('exposes Prometheus metrics', async () => {
+    useEnv({ METRICS_ENABLED: 'true' });
     incrementCounter('snapfromweb_http_requests_total', 'HTTP responses by route and status', {
       route: '/',
       method: 'GET',
@@ -276,6 +284,13 @@ describe('ops endpoints', () => {
       request: new Request('https://shots.test/api/metrics/'),
     } as never);
     expect(unauthorized.status).toBe(401);
+
+    for (const authorization of ['Bearer wrong', 'Bearer s3cret-and-more', 's3cret', 'Bearer ']) {
+      const rejected = await metrics({
+        request: new Request('https://shots.test/api/metrics/', { headers: { authorization } }),
+      } as never);
+      expect(rejected.status).toBe(401);
+    }
 
     const authorized = await metrics({
       request: new Request('https://shots.test/api/metrics/', {

@@ -4,8 +4,8 @@ import { DomainGallery } from '@/components/DomainGallery';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons';
 
-const { domain } = Astro.params;
-const decodedDomain = decodeURIComponent(domain || '');
+// Astro has already decoded the param: decoding again throws on a literal `%`.
+const decodedDomain = Astro.params.domain ?? '';
 ---
 
 <Layout title={`${decodedDomain} - SnapFromWeb`}>
